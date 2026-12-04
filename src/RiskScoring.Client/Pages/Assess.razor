@@ -14,10 +14,10 @@
 <div class="page-enter">
     @if (_result is null)
     {
-        <div style="margin-bottom:20px;">
-            <h1 style="font-size:24px;">Run risk assessment</h1>
-            <div class="muted" style="font-size:13px; margin-top:4px;">Select a participant and the data sources to feed the ML Fabric.</div>
-        </div>
+        <ScreenHeader
+            Kicker="ML Fabric workflow"
+            Title="Run risk assessment"
+            Subtitle="Select a participant and the data sources to feed the ML Fabric." />
 
         <div class="card" style="margin-bottom:18px;">
             <div class="card-head">
@@ -89,13 +89,14 @@
     else
     {
         var p = _result.Participant;
-        <div class="row spread vcenter" style="margin-bottom:18px;">
-            <div>
-                <div class="section-title">Assessment complete</div>
-                <h1 style="font-size:24px;">@p.FullName</h1>
-            </div>
-            <span class="risk-badge risk-low"><span class="d"></span>@_result.Run.DurationMs ms</span>
-        </div>
+        <ScreenHeader
+            Kicker="Assessment complete"
+            Title="@p.FullName"
+            Subtitle="Run finished with explainable score outputs.">
+            <Actions>
+                <span class="risk-badge risk-low"><span class="d"></span>@_result.Run.DurationMs ms</span>
+            </Actions>
+        </ScreenHeader>
 
         <div class="grid g-2" style="margin-bottom:18px;">
             <div class="card center-col" style="justify-content:center; gap:14px;">

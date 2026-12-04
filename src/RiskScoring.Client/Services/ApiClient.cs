@@ -56,4 +56,44 @@ public class ApiClient
         var resp = await _http.PostAsJsonAsync("api/auth/login", request);
         return resp.IsSuccessStatusCode ? await resp.Content.ReadFromJsonAsync<AuthUser>() : null;
     }
+
+    public async Task<bool> IsRouteAllowedAsync(string route, string role)
+    {
+        var encodedRoute = Uri.EscapeDataString(route);
+        var encodedRole = Uri.EscapeDataString(role);
+        var result = await _http.GetFromJsonAsync<RouteAccessResponse>($"api/auth/access?route={encodedRoute}&role={encodedRole}");
+        return result?.Allowed ?? true;
+    }
+
+    public Task<List<ActionRecord>?> GetParticipantActionsAsync(string participantId) =>
+        _http.GetFromJsonAsync<List<ActionRecord>>($"api/participants/{participantId}/actions");
+
+    public async Task<ActionRecord?> AddParticipantActionAsync(string participantId, ActionRecordRequest request)
+    {
+        var resp = await _http.PostAsJsonAsync($"api/participants/{participantId}/actions", request);
+        return resp.IsSuccessStatusCode ? await resp.Content.ReadFromJsonAsync<ActionRecord>() : null;
+    }
+
+    public Task<List<AppNotification>?> GetNotificationsAsync(bool unreadOnly = false, int take = 20) =>
+        _http.GetFromJsonAsync<List<AppNotification>>($"api/notifications?unreadOnly={unreadOnly.ToString().ToLowerInvariant()}&take={take}");
+
+    public async Task<AppNotification?> MarkNotificationReadAsync(string id)
+    {
+        var resp = await _http.PostAsync($"api/notifications/{id}/read", null);
+        return resp.IsSuccessStatusCode ? await resp.Content.ReadFromJsonAsync<AppNotification>() : null;
+    }
+
+    public Task<List<FollowUpTask>?> GetFollowUpsAsync(bool openOnly = true) =>
+        _http.GetFromJsonAsync<List<FollowUpTask>>($"api/followups?openOnly={openOnly.ToString().ToLowerInvariant()}");
+
+    public async Task<FollowUpTask?> CompleteFollowUpAsync(string id, CompleteFollowUpRequest request)
+    {
+        var resp = await _http.PostAsJsonAsync($"api/followups/{id}/complete", request);
+        return resp.IsSuccessStatusCode ? await resp.Content.ReadFromJsonAsync<FollowUpTask>() : null;
+    }
+
+    private class RouteAccessResponse
+    {
+        public bool Allowed { get; set; }
+    }
 }

@@ -72,6 +72,13 @@ api.MapPost("/auth/login", (LoginRequest req, DataStore store) =>
     return Results.Ok(user);
 });
 
+// ----- Route access (role-aware client navigation guard) ------------------
+api.MapGet("/auth/access", (string route, string role) =>
+{
+    var allowed = IsRouteAllowed(role, route);
+    return Results.Ok(new { route, role, allowed });
+});
+
 // ----- Participants ------------------------------------------------------
 api.MapGet("/participants", (DataStore store) => Results.Ok(store.Participants));
 
@@ -125,6 +132,94 @@ api.MapGet("/logs", (DataStore store, string? level, int take = 0) =>
     if (!string.IsNullOrWhiteSpace(level) && Enum.TryParse<LogSeverity>(level, true, out var lvl))
         q = q.Where(l => l.Level == lvl);
     return Results.Ok(q.Take(take <= 0 ? 60 : take));
+});
+
+// ----- Notifications ------------------------------------------------------
+api.MapGet("/notifications", (DataStore store, bool unreadOnly = false, int take = 0) =>
+{
+    IEnumerable<AppNotification> q = store.Notifications.OrderByDescending(n => n.Timestamp);
+    if (unreadOnly) q = q.Where(n => !n.IsRead);
+    return Results.Ok(q.Take(take <= 0 ? 20 : take));
+});
+
+api.MapPost("/notifications/{id}/read", (string id, DataStore store) =>
+{
+    var note = store.Notifications.FirstOrDefault(n => n.Id == id);
+    if (note is null) return Results.NotFound();
+    note.IsRead = true;
+    return Results.Ok(note);
+});
+
+// ----- Follow-ups ---------------------------------------------------------
+api.MapGet("/followups", (DataStore store, bool openOnly = true) =>
+{
+    IEnumerable<FollowUpTask> q = store.FollowUps.OrderBy(f => f.DueAt);
+    if (openOnly)
+        q = q.Where(f => f.Status == FollowUpStatus.Open);
+    return Results.Ok(q);
+});
+
+api.MapPost("/followups/{id}/complete", (string id, CompleteFollowUpRequest req, DataStore store) =>
+{
+    var item = store.CompleteFollowUp(id, req);
+    if (item is null) return Results.NotFound();
+
+    store.AddLog(
+        LogSeverity.Audit,
+        "CareOps",
+        string.IsNullOrWhiteSpace(req.CompletedBy) ? "Care Team" : req.CompletedBy,
+        req.Reassign ? "FollowUpReassigned" : "FollowUpCompleted",
+        $"Follow-up {(req.Reassign ? "reassigned" : "completed")} for {item.ParticipantName}",
+        participantId: item.ParticipantId);
+
+    if (req.RecordAsAction)
+    {
+        store.AddAction(new ActionRecordRequest
+        {
+            ParticipantId = item.ParticipantId,
+            Actor = string.IsNullOrWhiteSpace(req.CompletedBy) ? "Care Team" : req.CompletedBy,
+            ActorRole = "Frontline",
+            Note = string.IsNullOrWhiteSpace(req.Note) ? "Follow-up completed" : req.Note,
+            Categories = new List<ResponseActionCategory> { ResponseActionCategory.DocumentationUpdate }
+        });
+    }
+
+    return Results.Ok(item);
+});
+
+// ----- Participant actions (response workflow) ----------------------------
+api.MapGet("/participants/{id}/actions", (string id, DataStore store) =>
+{
+    var p = store.Participants.FirstOrDefault(x => x.Id == id);
+    if (p is null) return Results.NotFound();
+    return Results.Ok(store.GetActionsForParticipant(id));
+});
+
+api.MapPost("/participants/{id}/actions", (string id, ActionRecordRequest req, DataStore store) =>
+{
+    var p = store.Participants.FirstOrDefault(x => x.Id == id);
+    if (p is null) return Results.NotFound();
+
+    if (req.ParticipantId != id)
+        return Results.BadRequest(new { error = "participant_id_mismatch" });
+
+    if (string.IsNullOrWhiteSpace(req.Actor) || string.IsNullOrWhiteSpace(req.ActorRole))
+        return Results.BadRequest(new { error = "actor_required" });
+
+    if (req.Categories.Count == 0)
+        return Results.BadRequest(new { error = "at_least_one_action_category_required" });
+
+    var created = store.AddAction(req);
+    var cats = string.Join(", ", created.Categories.Select(ActionCategoryLabel));
+    store.AddLog(
+        LogSeverity.Audit,
+        "CareOps",
+        created.Actor,
+        "ActionRecorded",
+        $"{created.ActorRole} recorded action(s): {cats}",
+        participantId: id);
+
+    return Results.Ok(created);
 });
 
 // ----- Dashboard aggregates ---------------------------------------------
@@ -183,6 +278,31 @@ static string NameFromEmail(string email)
 static string InitialsFrom(string name) =>
     string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries)
         .Select(p => p[0])).ToUpperInvariant();
+
+static bool IsRouteAllowed(string role, string route)
+{
+    var normalizedRole = string.IsNullOrWhiteSpace(role) ? "Frontline" : role.Trim();
+    var normalizedRoute = string.IsNullOrWhiteSpace(route) ? "/" : route.Trim().ToLowerInvariant();
+
+    if (normalizedRoute.StartsWith("/admin") || normalizedRoute.StartsWith("/logs"))
+        return normalizedRole is "Administrator" or "Supervisor" or "Clinical";
+
+    if (normalizedRoute.StartsWith("/settings") || normalizedRoute.StartsWith("/login"))
+        return true;
+
+    return true;
+}
+
+static string ActionCategoryLabel(ResponseActionCategory category) => category switch
+{
+    ResponseActionCategory.WelfareCheck => "Welfare check",
+    ResponseActionCategory.DeEscalation => "De-escalation",
+    ResponseActionCategory.MedicationFollowUp => "Medication follow-up",
+    ResponseActionCategory.ClinicalEscalation => "Clinical escalation",
+    ResponseActionCategory.SupervisorEscalation => "Supervisor escalation",
+    ResponseActionCategory.FamilyOutreach => "Family outreach",
+    _ => "Documentation update"
+};
 
 static string ConvertDatabaseUrl(string url)
 {

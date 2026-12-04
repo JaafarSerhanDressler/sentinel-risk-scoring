@@ -43,3 +43,58 @@ public class AuthUser
     public string Initials { get; set; } = "";
     public string Token { get; set; } = "";
 }
+
+public class ActionRecordRequest
+{
+    public string ParticipantId { get; set; } = "";
+    public string Actor { get; set; } = "";
+    public string ActorRole { get; set; } = "";
+    public string? Note { get; set; }
+    public List<ResponseActionCategory> Categories { get; set; } = new();
+}
+
+public class ActionRecord
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..10];
+    public string ParticipantId { get; set; } = "";
+    public string Actor { get; set; } = "";
+    public string ActorRole { get; set; } = "";
+    public DateTime Timestamp { get; set; }
+    public string? Note { get; set; }
+    public List<ResponseActionCategory> Categories { get; set; } = new();
+}
+
+public class AppNotification
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..10];
+    public NotificationType Type { get; set; }
+    public NotificationSeverity Severity { get; set; }
+    public string Title { get; set; } = "";
+    public string Message { get; set; } = "";
+    public string? ParticipantId { get; set; }
+    public string? ParticipantName { get; set; }
+    public DateTime Timestamp { get; set; }
+    public bool IsRead { get; set; }
+}
+
+public class FollowUpTask
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..10];
+    public string ParticipantId { get; set; } = "";
+    public string ParticipantName { get; set; } = "";
+    public string RiskSummary { get; set; } = "";
+    public string TaskTitle { get; set; } = "";
+    public DateTime DueAt { get; set; }
+    public bool IsOverdue { get; set; }
+    public AlertClass AlertClass { get; set; }
+    public FollowUpStatus Status { get; set; }
+    public string? LastEscalationNote { get; set; }
+}
+
+public class CompleteFollowUpRequest
+{
+    public string CompletedBy { get; set; } = "";
+    public string? Note { get; set; }
+    public bool RecordAsAction { get; set; }
+    public bool Reassign { get; set; }
+}

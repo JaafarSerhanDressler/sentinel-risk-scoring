@@ -107,3 +107,37 @@ public enum LogSeverity
     Error,
     Audit
 }
+
+public enum ResponseActionCategory
+{
+    WelfareCheck,
+    DeEscalation,
+    MedicationFollowUp,
+    ClinicalEscalation,
+    SupervisorEscalation,
+    FamilyOutreach,
+    DocumentationUpdate
+}
+
+public enum NotificationSeverity
+{
+    Info,
+    Warning,
+    Critical
+}
+
+public enum NotificationType
+{
+    AlertRaised,
+    AlertEscalated,
+    FollowUpDue,
+    ActionRecorded,
+    AssessmentOverdue
+}
+
+public enum FollowUpStatus
+{
+    Open,
+    Done,
+    Reassigned
+}

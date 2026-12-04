@@ -4,12 +4,11 @@
 <PageTitle>Fabric Console · Sentinel</PageTitle>
 
 <div class="page-enter">
-    <div class="row spread vcenter wrap" style="margin-bottom:20px; gap:12px;">
-        <div>
-            <div class="section-title">Platform administration</div>
-            <h1 style="font-size:24px;">ML Fabric Console</h1>
-        </div>
-        <div class="row vcenter wrap" style="gap:10px;">
+    <ScreenHeader
+        Kicker="Platform administration"
+        Title="ML Fabric Console"
+        Subtitle="Model quality, runs, and data-source health.">
+        <Actions>
             @if (_metrics is not null)
             {
                 <span class="pill-stat"><Icon Name="cpu" /> @_metrics.ModelVersion</span>
@@ -17,8 +16,8 @@
                 <span class="risk-badge risk-low"><span class="d"></span>Healthy</span>
             }
             <button class="btn btn-ghost"><Icon Name="download" /> Export to Power BI</button>
-        </div>
-    </div>
+        </Actions>
+    </ScreenHeader>
 
     <div class="grid g-4 stagger" style="margin-bottom:18px;">
         @if (_metrics is null)

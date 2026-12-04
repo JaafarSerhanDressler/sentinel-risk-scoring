@@ -1,0 +1,62 @@
+@inject AppState App
+@inject NavigationManager Nav
+
+<div class="notif-panel card">
+    <div class="card-head" style="margin-bottom:10px;">
+        <div>
+            <div class="card-title">Notifications</div>
+            <div class="card-sub">Risk alerts and follow-up events</div>
+        </div>
+        <button class="chip" @onclick='() => Nav.NavigateTo("alerts")'>Open alerts</button>
+    </div>
+
+    @if (App.Notifications.Count == 0)
+    {
+        <div class="muted" style="font-size:13px;">No notifications yet.</div>
+    }
+    else
+    {
+        @foreach (var n in App.Notifications.Take(6))
+        {
+            <button class="notif-item @(n.IsRead ? "read" : "")" @onclick="() => OpenNotificationAsync(n)">
+                <span class="notif-dot sev-@SeverityClass(n.Severity)"></span>
+                <div class="notif-main">
+                    <div class="notif-title">@n.Title</div>
+                    <div class="notif-msg">@n.Message</div>
+                    <div class="notif-meta">@Ui.TimeAgo(n.Timestamp)@(string.IsNullOrWhiteSpace(n.ParticipantName) ? "" : $" · {n.ParticipantName}")</div>
+                </div>
+            </button>
+        }
+    }
+</div>
+
+@code {
+    protected override async Task OnInitializedAsync()
+    {
+        App.Changed += OnChanged;
+        if (App.Notifications.Count == 0)
+            await App.LoadNotificationsAsync(20);
+    }
+
+    private async Task OpenNotificationAsync(AppNotification n)
+    {
+        if (!n.IsRead)
+            await App.MarkNotificationReadAsync(n.Id);
+
+        if (!string.IsNullOrWhiteSpace(n.ParticipantId))
+            Nav.NavigateTo($"participants/{n.ParticipantId}");
+        else
+            Nav.NavigateTo("alerts");
+    }
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    private static string SeverityClass(NotificationSeverity s) => s switch
+    {
+        NotificationSeverity.Critical => "critical",
+        NotificationSeverity.Warning => "warning",
+        _ => "info"
+    };
+
+    public void Dispose() => App.Changed -= OnChanged;
+}

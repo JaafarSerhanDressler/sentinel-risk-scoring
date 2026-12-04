@@ -21,6 +21,9 @@ public class DataStore
     public List<FabricRun> Runs { get; } = new();
     public List<AssessmentRun> Assessments { get; } = new();
     public List<LogEntry> Logs { get; } = new();
+    public List<ActionRecord> Actions { get; } = new();
+    public List<AppNotification> Notifications { get; } = new();
+    public List<FollowUpTask> FollowUps { get; } = new();
     public ModelMetrics Metrics { get; private set; } = new();
 
     public DataStore() => Seed();
@@ -55,6 +58,33 @@ public class DataStore
             Assessments.Insert(0, run);
             if (Assessments.Count > 200) Assessments.RemoveAt(Assessments.Count - 1);
             Metrics.PredictionsToday++;
+        }
+    }
+
+    public ActionRecord AddAction(ActionRecordRequest req)
+    {
+        lock (_gate)
+        {
+            var action = new ActionRecord
+            {
+                ParticipantId = req.ParticipantId,
+                Actor = req.Actor,
+                ActorRole = req.ActorRole,
+                Note = string.IsNullOrWhiteSpace(req.Note) ? null : req.Note.Trim(),
+                Timestamp = DateTime.UtcNow,
+                Categories = req.Categories.Distinct().ToList()
+            };
+            Actions.Insert(0, action);
+            if (Actions.Count > 1000) Actions.RemoveAt(Actions.Count - 1);
+            return action;
+        }
+    }
+
+    public List<ActionRecord> GetActionsForParticipant(string participantId)
+    {
+        lock (_gate)
+        {
+            return Actions.Where(a => a.ParticipantId == participantId).OrderByDescending(a => a.Timestamp).ToList();
         }
     }
 
@@ -151,6 +181,8 @@ public class DataStore
 
         SeedParticipants();
         RecomputeProgrammes();
+        SeedFollowUps();
+        SeedNotifications();
 
         AddLog(LogSeverity.Success, "Ingestion", "fabric@pipeline", "RunCompleted",
             $"Fabric run {Runs[0].RunId} promoted — 561 participants, risk as of {credibleAsOf:MMM d HH:mm} UTC");
@@ -236,6 +268,110 @@ public class DataStore
 
             AddLog(LogSeverity.Audit, "ML.Fabric", "fabric@pipeline", "ScoreGenerated",
                 $"Risk score {overall:0} ({p.OverallBand}) for {p.FullName} · {p.ProgrammeCode}", p.Id);
+        }
+    }
+
+    private void SeedNotifications()
+    {
+        var byName = Participants.ToDictionary(p => p.FullName, p => p);
+
+        CreateNotification(NotificationType.AlertRaised, NotificationSeverity.Critical,
+            "Emergency alert raised", "Jordan M. recorded high-danger suicidal ideation signal.", "Jordan M.", DateTime.UtcNow.AddMinutes(-18));
+
+        CreateNotification(NotificationType.AlertEscalated, NotificationSeverity.Warning,
+            "Escalation in 38 min", "Dangerous behaviour alert requires acknowledgement by covering responder.", "Jordan M.", DateTime.UtcNow.AddMinutes(-4));
+
+        CreateNotification(NotificationType.FollowUpDue, NotificationSeverity.Warning,
+            "Medication follow-up due", "Alex P. has refused antipsychotic medication for 3 consecutive days.", "Alex P.", DateTime.UtcNow.AddHours(-3));
+
+        CreateNotification(NotificationType.AssessmentOverdue, NotificationSeverity.Info,
+            "Assessment missing", "Kim D. cannot be scored yet because latest assessment is overdue.", "Kim D.", DateTime.UtcNow.AddHours(-5));
+
+        CreateNotification(NotificationType.ActionRecorded, NotificationSeverity.Info,
+            "Action logged", "Dr. Rao added de-escalation notes for Chris L.", "Chris L.", DateTime.UtcNow.AddHours(-7), isRead: true);
+
+        void CreateNotification(NotificationType type, NotificationSeverity severity, string title, string message,
+            string participantName, DateTime at, bool isRead = false)
+        {
+            byName.TryGetValue(participantName, out var participant);
+            Notifications.Add(new AppNotification
+            {
+                Type = type,
+                Severity = severity,
+                Title = title,
+                Message = message,
+                ParticipantId = participant?.Id,
+                ParticipantName = participantName,
+                Timestamp = at,
+                IsRead = isRead
+            });
+        }
+    }
+
+    private void SeedFollowUps()
+    {
+        var selected = Participants.Take(6).ToList();
+        if (selected.Count < 6) return;
+
+        FollowUps.Add(new FollowUpTask
+        {
+            ParticipantId = selected[0].Id,
+            ParticipantName = selected[0].FullName,
+            RiskSummary = "Medication non-compliance",
+            TaskTitle = "Check evening meds with house staff",
+            DueAt = DateTime.UtcNow.AddHours(-17),
+            IsOverdue = true,
+            AlertClass = selected[0].AlertClass,
+            Status = FollowUpStatus.Open,
+            LastEscalationNote = "Due yesterday 17:00 · escalated to your supervisor"
+        });
+
+        FollowUps.Add(new FollowUpTask
+        {
+            ParticipantId = selected[1].Id,
+            ParticipantName = selected[1].FullName,
+            RiskSummary = "Medication refusal",
+            TaskTitle = "Confirm psychiatrist appointment",
+            DueAt = DateTime.UtcNow.AddHours(2),
+            IsOverdue = false,
+            AlertClass = selected[1].AlertClass,
+            Status = FollowUpStatus.Open
+        });
+
+        FollowUps.Add(new FollowUpTask
+        {
+            ParticipantId = selected[2].Id,
+            ParticipantName = selected[2].FullName,
+            RiskSummary = "Dangerous behaviour",
+            TaskTitle = "Follow up on outpatient therapy visit",
+            DueAt = DateTime.UtcNow.AddDays(1).AddHours(4),
+            IsOverdue = false,
+            AlertClass = selected[2].AlertClass,
+            Status = FollowUpStatus.Open
+        });
+
+        FollowUps.Add(new FollowUpTask
+        {
+            ParticipantId = selected[3].Id,
+            ParticipantName = selected[3].FullName,
+            RiskSummary = "Dangerous behaviour",
+            TaskTitle = "Review two in-progress incident notes",
+            DueAt = DateTime.UtcNow.AddDays(1).AddHours(8),
+            IsOverdue = false,
+            AlertClass = selected[3].AlertClass,
+            Status = FollowUpStatus.Open
+        });
+    }
+
+    public FollowUpTask? CompleteFollowUp(string id, CompleteFollowUpRequest req)
+    {
+        lock (_gate)
+        {
+            var item = FollowUps.FirstOrDefault(f => f.Id == id);
+            if (item is null) return null;
+            item.Status = req.Reassign ? FollowUpStatus.Reassigned : FollowUpStatus.Done;
+            item.IsOverdue = false;
+            return item;
         }
     }
 }

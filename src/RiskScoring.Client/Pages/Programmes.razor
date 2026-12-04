@@ -5,12 +5,10 @@
 <PageTitle>Programmes · Sentinel</PageTitle>
 
 <div class="page-enter">
-    <div class="row spread vcenter" style="margin-bottom:18px;">
-        <div>
-            <h1 style="font-size:24px;">Programmes</h1>
-            <div class="muted" style="font-size:13px; margin-top:4px;">@(_programmes?.Count ?? 0) programmes · alerts &amp; risk at a glance</div>
-        </div>
-    </div>
+    <ScreenHeader
+        Kicker="Programme operations"
+        Title="Programmes"
+        Subtitle="@((_programmes?.Count ?? 0) + " programmes · alerts and risk at a glance")" />
 
     @if (_programmes is null)
     {

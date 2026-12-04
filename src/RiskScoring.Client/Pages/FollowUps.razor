@@ -1,0 +1,147 @@
+@page "/followups"
+@inject ApiClient Api
+@inject AppState App
+@inject NavigationManager Nav
+
+<PageTitle>Follow-ups · Sentinel</PageTitle>
+
+<div class="page-enter followups-page">
+    <ScreenHeader
+        Kicker="Case management"
+        Title="My follow-ups"
+        Subtitle="Tasks owned, overdue first. Complete with an optional note, or reassign." />
+
+    @if (_items is null)
+    {
+        <div class="col">@for (int i = 0; i < 4; i++) { <div class="sk" style="height:84px;"></div> }</div>
+    }
+    else
+    {
+        var open = _items.Where(x => x.Status == FollowUpStatus.Open).OrderBy(x => x.DueAt).ToList();
+        var overdue = open.Where(x => x.IsOverdue).ToList();
+        var today = open.Where(x => !x.IsOverdue && x.DueAt.Date == DateTime.UtcNow.Date).ToList();
+        var tomorrow = open.Where(x => !x.IsOverdue && x.DueAt.Date > DateTime.UtcNow.Date).ToList();
+
+        <div class="muted" style="font-size:12.5px; margin-bottom:10px;">@open.Count open · @overdue.Count overdue · sorted by due date</div>
+
+        <div class="alerts-filter-row">
+            <button class="chip on"><Icon Name="check" /> Open · @open.Count</button>
+            <button class="chip">Done · last 7 days</button>
+        </div>
+
+        @if (overdue.Count > 0)
+        {
+            <div class="alerts-section-label">Overdue</div>
+            @foreach (var item in overdue)
+            {
+                @TaskCard(item, true)
+            }
+        }
+
+        @if (today.Count > 0)
+        {
+            <div class="alerts-section-label">Today</div>
+            @foreach (var item in today)
+            {
+                @TaskCard(item, false)
+            }
+        }
+
+        @if (tomorrow.Count > 0)
+        {
+            <div class="alerts-section-label">Tomorrow</div>
+            @foreach (var item in tomorrow)
+            {
+                @TaskCard(item, false)
+            }
+        }
+    }
+
+    @if (_active is not null)
+    {
+        <div class="followup-modal-layer" @onclick="CloseModal">
+            <div class="followup-modal card" @onclick:stopPropagation="true">
+                <div class="row spread vcenter" style="margin-bottom:4px;">
+                    <div class="card-title" style="font-size:28px;">Complete follow-up</div>
+                    <button class="icon-btn" style="width:32px;height:32px;" @onclick="CloseModal">x</button>
+                </div>
+                <div class="card-sub" style="margin-bottom:12px;">@_active.TaskTitle · @_active.ParticipantName</div>
+
+                <div class="field" style="margin-bottom:10px;">
+                    <label>What happened · optional</label>
+                    <div class="input" style="min-height:80px; align-items:flex-start;">
+                        <textarea class="followup-note" @bind="_note" placeholder="Appointment booked for Mon 27 Oct, 10:00."></textarea>
+                    </div>
+                </div>
+
+                <label class="followup-check">
+                    <input type="checkbox" @bind="_recordAsAction" />
+                    <span>Also record this as an action on the alert</span>
+                </label>
+
+                <div class="row" style="margin-top:14px; gap:10px;">
+                    <button class="btn btn-ghost" style="flex:1;" @onclick="() => CompleteAsync(true)">Reassign</button>
+                    <button class="btn btn-primary" style="flex:1;" @onclick="() => CompleteAsync(false)">Mark done</button>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private List<FollowUpTask>? _items;
+    private FollowUpTask? _active;
+    private string _note = "";
+    private bool _recordAsAction;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _items = await Api.GetFollowUpsAsync(openOnly: true) ?? new List<FollowUpTask>();
+    }
+
+    private RenderFragment TaskCard(FollowUpTask item, bool overdue) => @<button class="followup-card @(overdue ? "overdue" : "")" @onclick="() => OpenModal(item)">
+        <div class="row spread vcenter" style="gap:8px; margin-bottom:6px;">
+            <span class="mini-pill high">@Ui.BandLabel(RiskBand.High)</span>
+            <span class="tag">@(overdue ? "Escalated" : "Due") · @item.DueAt.ToLocalTime().ToString("ddd HH:mm")</span>
+        </div>
+        <div class="followup-title">@item.TaskTitle</div>
+        <div class="muted" style="font-size:12px; margin-top:2px;">@item.ParticipantName · @item.RiskSummary</div>
+        @if (!string.IsNullOrWhiteSpace(item.LastEscalationNote))
+        {
+            <div class="faint" style="font-size:11px; margin-top:4px;">@item.LastEscalationNote</div>
+        }
+        <div class="row spread vcenter" style="margin-top:10px;">
+            <span class="tag">@Ui.AlertClassLabel(item.AlertClass)</span>
+            <span class="btn btn-ghost" style="padding:6px 12px; font-size:12px;">Done</span>
+        </div>
+    </button>;
+
+    private void OpenModal(FollowUpTask item)
+    {
+        _active = item;
+        _note = "";
+        _recordAsAction = false;
+    }
+
+    private void CloseModal() => _active = null;
+
+    private async Task CompleteAsync(bool reassign)
+    {
+        if (_active is null) return;
+        var req = new CompleteFollowUpRequest
+        {
+            CompletedBy = App.User?.Name ?? "Care Team",
+            Note = _note,
+            RecordAsAction = _recordAsAction,
+            Reassign = reassign
+        };
+        var updated = await Api.CompleteFollowUpAsync(_active.Id, req);
+        if (updated is null) return;
+
+        var existing = _items?.FirstOrDefault(x => x.Id == updated.Id);
+        if (existing is not null)
+            _items!.Remove(existing);
+
+        _active = null;
+    }
+}

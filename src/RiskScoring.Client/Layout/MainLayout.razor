@@ -16,13 +16,18 @@
 
         <div class="nav-section">Main</div>
         <NavLink class="nav-item" href="" Match="NavLinkMatch.All"><Icon Name="dashboard" /> Dashboard</NavLink>
+        <NavLink class="nav-item" href="alerts"><Icon Name="bell" /> Alerts</NavLink>
+        <NavLink class="nav-item" href="followups"><Icon Name="calendar" /> Follow-ups</NavLink>
         <NavLink class="nav-item" href="participants"><Icon Name="users" /> Participants</NavLink>
         <NavLink class="nav-item" href="programmes"><Icon Name="layers" /> Programmes</NavLink>
         <NavLink class="nav-item" href="assess"><Icon Name="activity" /> Run Assessment</NavLink>
 
         <div class="nav-section">Operations</div>
-        <NavLink class="nav-item" href="admin"><Icon Name="shield" /> Fabric Console</NavLink>
-        <NavLink class="nav-item" href="logs"><Icon Name="list" /> Audit Logs</NavLink>
+        @if (CanSeeOperations)
+        {
+            <NavLink class="nav-item" href="admin"><Icon Name="shield" /> Fabric Console</NavLink>
+            <NavLink class="nav-item" href="logs"><Icon Name="list" /> Audit Logs</NavLink>
+        }
 
         <div class="nav-section">Account</div>
         <NavLink class="nav-item" href="settings"><Icon Name="settings" /> Settings</NavLink>
@@ -55,7 +60,7 @@
             {
                 <button class="icon-btn" title="Install app" @onclick="InstallAsync"><Icon Name="download" /></button>
             }
-            <button class="icon-btn"><Icon Name="bell" /><span class="dot"></span></button>
+            <button class="icon-btn" @onclick="ToggleNotifications"><Icon Name="bell" />@if (App.UnreadNotifications > 0) { <span class="dot"></span> }</button>
         </div>
 
         <div class="topbar">
@@ -68,19 +73,28 @@
             {
                 <button class="chip on" @onclick="InstallAsync"><Icon Name="download" /> Install</button>
             }
-            <button class="icon-btn"><Icon Name="bell" /><span class="dot"></span></button>
+            <button class="icon-btn" @onclick="ToggleNotifications"><Icon Name="bell" />@if (App.UnreadNotifications > 0) { <span class="dot"></span> }</button>
             <div class="avatar sm">@(App.User?.Initials ?? "–")</div>
         </div>
+
+        @if (_showNotifications)
+        {
+            <div class="notif-layer" @onclick="CloseNotifications">
+                <div class="notif-wrap" @onclick:stopPropagation="true">
+                    <NotificationPanel />
+                </div>
+            </div>
+        }
 
         <main class="content">
             @Body
         </main>
 
         <nav class="bottom-nav">
-            <NavLink class="bn-item" href="" Match="NavLinkMatch.All"><Icon Name="dashboard" /> Home</NavLink>
-            <NavLink class="bn-item" href="participants"><Icon Name="users" /> People</NavLink>
+            <NavLink class="bn-item" href="alerts"><Icon Name="bell" /> Alerts</NavLink>
+            <NavLink class="bn-item" href="followups"><Icon Name="calendar" /> Follow-ups</NavLink>
             <NavLink class="bn-fab" href="assess"><Icon Name="plus" /></NavLink>
-            <NavLink class="bn-item" href="programmes"><Icon Name="layers" /> Programmes</NavLink>
+            <NavLink class="bn-item" href=""><Icon Name="layers" /> Caseload</NavLink>
             <NavLink class="bn-item" href="settings"><Icon Name="settings" /> Settings</NavLink>
         </nav>
     </div>
@@ -88,6 +102,8 @@
 
 @code {
     private DotNetObjectReference<MainLayout>? _ref;
+    private bool CanSeeOperations => App.User?.Role is "Administrator" or "Supervisor" or "Clinical";
+    private bool _showNotifications;
 
     protected override async Task OnInitializedAsync()
     {
@@ -95,6 +111,12 @@
         await App.EnsureLoadedAsync();
         if (!App.IsAuthenticated)
             Nav.NavigateTo("login", replace: true);
+
+        await App.LoadNotificationsAsync(20);
+
+        var current = "/" + Nav.ToBaseRelativePath(Nav.Uri).TrimStart('/');
+        if (!await App.CanAccessAsync(current))
+            Nav.NavigateTo("", replace: true);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -117,6 +139,9 @@
     {
         try { await JS.InvokeAsync<string>("sentinel.promptInstall"); } catch { }
     }
+
+    private void ToggleNotifications() => _showNotifications = !_showNotifications;
+    private void CloseNotifications() => _showNotifications = false;
 
     private async Task SignOutAsync()
     {

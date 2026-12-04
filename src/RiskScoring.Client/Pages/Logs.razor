@@ -4,13 +4,14 @@
 <PageTitle>Audit Logs · Sentinel</PageTitle>
 
 <div class="page-enter">
-    <div class="row spread vcenter" style="margin-bottom:18px;">
-        <div>
-            <h1 style="font-size:24px;">Audit & event log</h1>
-            <div class="muted" style="font-size:13px; margin-top:4px;">Immutable trail of ML Fabric, ingestion and access events</div>
-        </div>
-        <button class="btn btn-ghost" @onclick="Refresh"><Icon Name="refresh" /> Refresh</button>
-    </div>
+    <ScreenHeader
+        Kicker="Traceability"
+        Title="Audit and event log"
+        Subtitle="Immutable trail of ML Fabric, ingestion and access events.">
+        <Actions>
+            <button class="btn btn-ghost" @onclick="Refresh"><Icon Name="refresh" /> Refresh</button>
+        </Actions>
+    </ScreenHeader>
 
     <div class="row wrap" style="gap:9px; margin-bottom:18px;">
         <button class="chip @(_filter is null ? "on" : "")" @onclick="() => _filter = null">All</button>

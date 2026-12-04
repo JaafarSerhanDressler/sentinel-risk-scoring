@@ -20,12 +20,17 @@
     {
         var pg = _d.Programme;
 
+        <ScreenHeader
+            Kicker="Programme profile"
+            Title="@pg.Code"
+            Subtitle="@($"{pg.Name} · {Ui.ServiceLineLabel(pg.ServiceLine)}")" />
+
         <div class="card" style="margin-bottom:18px;">
             <div class="row vcenter" style="gap:16px;">
                 <div class="avatar lg"><Icon Name="layers" /></div>
                 <div>
-                    <h1 style="font-size:23px;">@pg.Code</h1>
-                    <div class="muted" style="font-size:13px; margin-top:4px;">@pg.Name · @Ui.ServiceLineLabel(pg.ServiceLine)</div>
+                    <div class="section-title">Programme context</div>
+                    <div class="muted" style="font-size:13px; margin-top:4px;">Participants, alerts and risk distribution for this service area</div>
                 </div>
             </div>
         </div>

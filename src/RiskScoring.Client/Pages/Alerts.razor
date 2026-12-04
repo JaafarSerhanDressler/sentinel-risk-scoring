@@ -1,0 +1,116 @@
+@page "/alerts"
+@inject ApiClient Api
+@inject AppState App
+@inject NavigationManager Nav
+
+<PageTitle>Alerts · Sentinel</PageTitle>
+
+<div class="page-enter alerts-page">
+    <ScreenHeader
+        Kicker="Case management"
+        Title="My alerts"
+        Subtitle="18 participants on your caseload · covering 12 for Lee R." />
+
+    @if (_participants is null)
+    {
+        <div class="col">@for (int i = 0; i < 5; i++) { <div class="sk" style="height:72px;"></div> }</div>
+    }
+    else
+    {
+        var open = _participants.Where(p => p.AlertState != AlertState.Closed).ToList();
+        var emergencies = open.Count(p => p.AlertClass == AlertClass.Emergency);
+        var openNotSeen = open.Count(p => p.AlertState == AlertState.Open);
+        var followUps = open.Count(p => p.AlertState is AlertState.Acknowledged or AlertState.InProgress or AlertState.ReadyToClose);
+
+        <div class="alerts-kpis">
+            <div class="alerts-kpi emergency">
+                <div class="num">@emergencies</div>
+                <div class="lbl">Emergency</div>
+            </div>
+            <div class="alerts-kpi">
+                <div class="num">@openNotSeen</div>
+                <div class="lbl">Open, not seen</div>
+            </div>
+            <div class="alerts-kpi">
+                <div class="num">@followUps</div>
+                <div class="lbl">Follow-ups due</div>
+            </div>
+        </div>
+
+        <div class="alerts-run">
+            <Icon Name="clock" /> Risk as of @DateTime.UtcNow.ToString("ddd d MMM, HH:mm") · daily run
+        </div>
+
+        <div class="alerts-filter-row">
+            <button class="chip on"><Icon Name="check" /> All · @open.Count</button>
+            <button class="chip">Open · @openNotSeen</button>
+            <button class="chip">Overdue · @open.Count(p => p.AlertState == AlertState.InProgress)</button>
+            <button class="chip">Coverage · @open.Count(p => p.CaseManager is null)</button>
+        </div>
+
+        <div class="alerts-section-label">Your caseload · @openNotSeen open</div>
+
+        <div class="alerts-list">
+            @foreach (var p in open.OrderByDescending(p => p.AlertClass).ThenByDescending(p => p.OverallScore).Take(8))
+            {
+                <button class="alert-card" @onclick='() => Nav.NavigateTo($"participants/{p.Id}")'>
+                    <div class="alert-card-top">
+                        <div class="row" style="gap:6px;">
+                            @if (p.AlertClass == AlertClass.Emergency)
+                            {
+                                <span class="mini-pill emergency">Emergency</span>
+                            }
+                            <span class="mini-pill high">@Ui.BandLabel(p.OverallBand)</span>
+                        </div>
+                        <span class="mini-pill state">@Ui.AlertStateLabel(p.AlertState)</span>
+                    </div>
+                    <div class="alert-risk">@Ui.RiskTypeLabel(p.TopRisk!.Type)</div>
+                    <div class="alert-name">@p.FullName <span class="faint">#@p.ClientId</span></div>
+                    <div class="alert-summary">@SummaryFor(p)</div>
+                    <div class="alert-foot">
+                        <span class="tag">@FollowUpTagFor(p)</span>
+                    </div>
+                </button>
+            }
+        </div>
+
+        <div class="alerts-section-label">Covering for Lee R. · until Fri 31 Oct</div>
+        <div class="alert-card muted-card">
+            <div class="alert-card-top">
+                <span class="mini-pill high">Too little data</span>
+            </div>
+            <div class="alert-summary">2 participants cannot be scored yet. Assessment missing. Not shown as low risk.</div>
+        </div>
+    }
+</div>
+
+@code {
+    private List<Participant>? _participants;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _participants = await Api.GetParticipantsAsync();
+        await App.LoadNotificationsAsync(20);
+    }
+
+    private static string SummaryFor(Participant p)
+    {
+        if (p.AlertClass == AlertClass.Emergency)
+            return "High-risk signal detected · immediate response required";
+        if (p.RiskScores.Any(r => r.Type == RiskType.MedRefusal && r.Probability >= 0.6))
+            return "Refused medication recently · follow-up required";
+        if (p.RiskScores.Any(r => r.Type == RiskType.MedNoncompliance && r.Probability >= 0.6))
+            return "Missed evening doses in recent 7 days";
+        return "Behaviour decompensation indicated in recent notes";
+    }
+
+    private static string FollowUpTagFor(Participant p) => p.AlertState switch
+    {
+        AlertState.Open => "Check missing assessment",
+        AlertState.Acknowledged => "Acknowledged",
+        AlertState.InProgress => "Overdue",
+        AlertState.ReadyToClose => "Ready to close",
+        AlertState.OnHold => "On hold",
+        _ => "Closed"
+    };
+}

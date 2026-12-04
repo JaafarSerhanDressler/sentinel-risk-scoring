@@ -1,5 +1,6 @@
 @page "/participants/{Id}"
 @inject ApiClient Api
+@inject AppState App
 @inject NavigationManager Nav
 
 <PageTitle>Participant · Sentinel</PageTitle>
@@ -20,15 +21,22 @@
     {
         var p = _d.Participant;
 
+        <ScreenHeader
+            Kicker="Participant profile"
+            Title="@p.FullName"
+            Subtitle="@($"Client #{p.ClientId} · {p.PredictionId}")">
+            <Actions>
+                <button class="btn btn-primary" @onclick='() => Nav.NavigateTo($"assess/{p.Id}")'><Icon Name="activity" /> Re-run assessment</button>
+            </Actions>
+        </ScreenHeader>
+
         <div class="card" style="margin-bottom:18px;">
             <div class="row spread wrap vcenter" style="gap:16px;">
                 <div class="row vcenter" style="gap:16px;">
                     <div class="avatar lg">@p.Initials</div>
                     <div>
-                        <h1 style="font-size:23px;">@p.FullName</h1>
-                        <div class="muted" style="font-size:13px; margin-top:4px;">
-                            Client #@p.ClientId · @p.PredictionId
-                        </div>
+                        <div class="section-title">Care details</div>
+                        <div class="muted" style="font-size:13px; margin-top:4px;">Programme routing, ownership and alert state</div>
                         <div class="row wrap" style="gap:8px; margin-top:10px;">
                             <span class="pill-stat" style="cursor:pointer;" @onclick='() => Nav.NavigateTo($"programmes/{p.ProgrammeCode}")'><Icon Name="layers" /> @p.ProgrammeCode</span>
                             <span class="pill-stat"><Icon Name="user" /> @(p.CaseManager ?? "Unassigned")</span>
@@ -40,7 +48,6 @@
                         </div>
                     </div>
                 </div>
-                <button class="btn btn-primary" @onclick='() => Nav.NavigateTo($"assess/{p.Id}")'><Icon Name="activity" /> Re-run assessment</button>
             </div>
         </div>
 
@@ -130,6 +137,85 @@
                     </div>
                 }
             </div>
+
+            <div class="divider" style="margin:16px 0;"></div>
+
+            <div class="card-head" style="margin-bottom:10px;">
+                <div>
+                    <div class="card-title">Record response action</div>
+                    <div class="card-sub">Seven action categories flow into the Fabric action log</div>
+                </div>
+            </div>
+
+            <div class="row wrap" style="gap:9px; margin-bottom:12px;">
+                @foreach (var category in Enum.GetValues<ResponseActionCategory>())
+                {
+                    var selected = _selectedCategories.Contains(category);
+                    <button class="chip @(selected ? "on" : "")" @onclick="() => ToggleActionCategory(category)">
+                        @ActionCategoryLabel(category)
+                        @if (selected)
+                        {
+                            <Icon Name="check-sm" />
+                        }
+                    </button>
+                }
+            </div>
+
+            <div class="field" style="margin-bottom:10px;">
+                <label>Shared note</label>
+                <div class="input">
+                    <Icon Name="message" />
+                    <input placeholder="Document what happened and next step..." @bind="_actionNote" @bind:event="oninput" />
+                </div>
+            </div>
+
+            <div class="row wrap" style="gap:10px;">
+                <button class="btn btn-primary" disabled="@(!_selectedCategories.Any() || _savingAction)" @onclick="SaveActionAsync">
+                    <Icon Name="check" /> @(_savingAction ? "Saving..." : "Save action")
+                </button>
+                @if (!string.IsNullOrWhiteSpace(_actionFeedback))
+                {
+                    <span class="pill-stat" style="color:var(--ok);">@_actionFeedback</span>
+                }
+            </div>
+
+            <div class="divider" style="margin:16px 0;"></div>
+
+            <div class="card-head" style="margin-bottom:10px;">
+                <div>
+                    <div class="card-title">Recent action log</div>
+                    <div class="card-sub">Append-only audit-ready response entries</div>
+                </div>
+            </div>
+
+            @if (_actions is null)
+            {
+                <div class="col">@for (int i = 0; i < 3; i++) { <div class="sk" style="height:40px;"></div> }</div>
+            }
+            else if (_actions.Count == 0)
+            {
+                <div class="muted" style="font-size:13px;">No actions yet.</div>
+            }
+            else
+            {
+                @foreach (var action in _actions.Take(5))
+                {
+                    <div class="log-row">
+                        <span class="log-dot lv-audit"></span>
+                        <div class="log-main">
+                            <div class="row spread vcenter wrap" style="gap:8px;">
+                                <div class="log-msg">@action.Actor · @action.ActorRole</div>
+                                <span class="tag">@action.Timestamp.ToString("MMM d HH:mm")</span>
+                            </div>
+                            <div class="log-meta">@string.Join(", ", action.Categories.Select(ActionCategoryLabel))</div>
+                            @if (!string.IsNullOrWhiteSpace(action.Note))
+                            {
+                                <div class="muted" style="font-size:12px; margin-top:4px;">@action.Note</div>
+                            }
+                        </div>
+                    </div>
+                }
+            }
         </div>
     }
 </div>
@@ -139,12 +225,54 @@
 
     private ParticipantDetail? _d;
     private bool _notFound;
+    private List<ActionRecord>? _actions;
+    private readonly HashSet<ResponseActionCategory> _selectedCategories = new();
+    private string _actionNote = "";
+    private string? _actionFeedback;
+    private bool _savingAction;
 
     protected override async Task OnParametersSetAsync()
     {
         _d = null; _notFound = false;
         _d = await Api.GetParticipantAsync(Id);
+        _actions = await Api.GetParticipantActionsAsync(Id) ?? new List<ActionRecord>();
         if (_d is null) _notFound = true;
+    }
+
+    private void ToggleActionCategory(ResponseActionCategory category)
+    {
+        if (!_selectedCategories.Add(category)) _selectedCategories.Remove(category);
+    }
+
+    private async Task SaveActionAsync()
+    {
+        if (_savingAction || _d is null || !_selectedCategories.Any()) return;
+        _savingAction = true;
+        _actionFeedback = null;
+        try
+        {
+            var req = new ActionRecordRequest
+            {
+                ParticipantId = Id,
+                Actor = App.User?.Name ?? "Care Team",
+                ActorRole = App.User?.Role ?? "Frontline",
+                Note = _actionNote,
+                Categories = _selectedCategories.ToList()
+            };
+            var saved = await Api.AddParticipantActionAsync(Id, req);
+            if (saved is not null)
+            {
+                _actions ??= new List<ActionRecord>();
+                _actions.Insert(0, saved);
+                _selectedCategories.Clear();
+                _actionNote = "";
+                _actionFeedback = "Action saved";
+            }
+        }
+        finally
+        {
+            _savingAction = false;
+        }
     }
 
     private static List<(string title, string detail, string priority, string icon)> Actions(Participant p)
@@ -172,5 +300,16 @@
         "Urgent" => "#ef4444",
         "High" => "#f97316",
         _ => "#22d3ee"
+    };
+
+    private static string ActionCategoryLabel(ResponseActionCategory category) => category switch
+    {
+        ResponseActionCategory.WelfareCheck => "Welfare check",
+        ResponseActionCategory.DeEscalation => "De-escalation",
+        ResponseActionCategory.MedicationFollowUp => "Medication follow-up",
+        ResponseActionCategory.ClinicalEscalation => "Clinical escalation",
+        ResponseActionCategory.SupervisorEscalation => "Supervisor escalation",
+        ResponseActionCategory.FamilyOutreach => "Family outreach",
+        _ => "Documentation update"
     };
 }

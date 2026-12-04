@@ -5,13 +5,14 @@
 <PageTitle>Participants · Sentinel</PageTitle>
 
 <div class="page-enter">
-    <div class="row spread vcenter" style="margin-bottom:18px;">
-        <div>
-            <h1 style="font-size:24px;">Participants</h1>
-            <div class="muted" style="font-size:13px; margin-top:4px;">@(_all?.Count ?? 0) with open alerts · stratified by risk</div>
-        </div>
-        <button class="btn btn-primary" @onclick='() => Nav.NavigateTo("assess")'><Icon Name="plus" /> New assessment</button>
-    </div>
+    <ScreenHeader
+        Kicker="Care surfaces"
+        Title="Participants"
+        Subtitle="@((_all?.Count ?? 0) + " with open alerts · stratified by risk")">
+        <Actions>
+            <button class="btn btn-primary" @onclick='() => Nav.NavigateTo("assess")'><Icon Name="plus" /> New assessment</button>
+        </Actions>
+    </ScreenHeader>
 
     <div class="input" style="margin-bottom:14px; max-width:520px;">
         <Icon Name="search" />
